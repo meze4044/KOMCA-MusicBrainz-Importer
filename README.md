@@ -7,7 +7,8 @@ Review the lyricist/composer list, then click the button to open a MB work draft
 KOMCA annotates writers as both lyricist and composer; but this script does not seed writer relationships.
 Arrangers and publishers are also not seeded.
 
-KOMCA IDs are linked to MusicBrainz annotation search for quick lookup.
+Click a writer's KOMCA ID to copy it (Shift-click copies it as `KOMCA ID: …`, ready for an MB annotation).
+The small **↗KOMCA** link next to it opens that writer's KOMCA creator page, and **↗MB** (or Ctrl/⌘-click on the ID) searches MusicBrainz annotations for that ID.
 
 Always check your original source, such as physical media or DSP, for artist credits.
 For example, KOMCA often lists each member of a group even when the group is credited.

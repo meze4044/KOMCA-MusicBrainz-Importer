@@ -2,7 +2,7 @@
 // @name         KOMCA work importer/editor into MusicBrainz
 // @namespace    https://github.com/meze4044/KOMCA-MusicBrainz-Importer
 // @downloadURL  https://github.com/meze4044/KOMCA-MusicBrainz-Importer/raw/main/komca-mb-importer.user.js
-// @version      2026.09.29
+// @version      2026.12.06
 // @description  One click imports KOMCA works into MusicBrainz (name, iswc, type, KOMCA id, credits, edit note), and allows searching MB by KOMCA ids
 // @author       meze
 // @license      GPL-3.0-or-later; http://www.gnu.org/licenses/gpl-3.0.txt
@@ -20,6 +20,7 @@
 // @match        https://musicbrainz.org/work/*
 // @match        https://beta.musicbrainz.org/work/*
 // @grant        GM_info
+// @grant        GM_setClipboard
 // @exclude      *.org/work/*/*edits*
 // @run-at       document-idle
 // ==/UserScript==
@@ -146,13 +147,21 @@
     return match ? match[1].replace(/\s+/g, "") : "";
   }
 
+  // Cell text as KOMCA rendered it, ignoring controls this script injected (e.g. the "↗MB" lookup link).
+  function originalCellText(cell) {
+    if (!cell.querySelector(".komca-mb-injected")) return cell.textContent.trim();
+    const clone = cell.cloneNode(true);
+    clone.querySelectorAll(".komca-mb-injected").forEach((item) => item.remove());
+    return clone.textContent.trim();
+  }
+
   function readResult(article, sourceUrl = typeof location === "undefined" ? "" : location.href) {
     const heading = findWorkHeading(article);
     const table = findRightsHolderTable(article);
     if (!heading || !table) throw new Error("This result has no recognized KOMCA title or rights-holder table.");
     const work = parseHeading(heading.firstChild?.textContent || "");
     const rows = [...table.querySelectorAll("tbody tr")].map((row) =>
-      [...row.querySelectorAll(":scope > td")].map((cell) => cell.textContent.trim()),
+      [...row.querySelectorAll(":scope > td")].map(originalCellText),
     );
     return { ...work, iswc: parseIswc(article.textContent || ""), credits: parseRightsRows(rows), sourceUrl: canonicalSourceUrl(work.workId, sourceUrl) };
   }
@@ -217,6 +226,46 @@
     return link;
   }
 
+  async function copyText(text) {
+    try {
+      await navigator.clipboard.writeText(text);
+      return true;
+    } catch {
+      // Fall through to the userscript manager's clipboard API.
+    }
+    if (typeof GM_setClipboard === "function") {
+      try {
+        GM_setClipboard(text, "text");
+        return true;
+      } catch {
+        // Fall through to the legacy copy command.
+      }
+    }
+    const area = document.createElement("textarea");
+    area.value = text;
+    area.setAttribute("readonly", "");
+    area.style.cssText = "position:fixed; top:-1000px; opacity:0;";
+    document.body.appendChild(area);
+    area.select();
+    let copied = false;
+    try {
+      copied = document.execCommand("copy");
+    } catch {
+      copied = false;
+    }
+    area.remove();
+    return copied;
+  }
+
+  function flashCopyResult(element, copied) {
+    clearTimeout(Number(element.dataset.komcaMbFlash));
+    element.classList.remove("komca-mb-copied", "komca-mb-copy-failed");
+    element.classList.add(copied ? "komca-mb-copied" : "komca-mb-copy-failed");
+    element.dataset.komcaMbFlash = String(setTimeout(() => {
+      element.classList.remove("komca-mb-copied", "komca-mb-copy-failed");
+    }, 1200));
+  }
+
   function linkKomcaCreatorIds(article) {
     const table = findRightsHolderTable(article);
     if (!table) return;
@@ -227,16 +276,32 @@
       if (!match) continue;
       const [, name, creatorId] = match;
       if (creatorId === NO_KOMCA_CREATOR_ID) continue;
-      creditCell.replaceChildren(
-        document.createTextNode(`${name}(`),
-        createLink(
-          creatorId,
-          musicBrainzAnnotationSearchUrl(creatorId),
-          `Search MusicBrainz annotations for KOMCA ID: ${creatorId}`,
-        ),
-        document.createTextNode(")"),
+      const searchUrl = musicBrainzAnnotationSearchUrl(creatorId);
+      // Plain click copies the ID; modifier/middle clicks keep the native "open link" behaviour.
+      const idLink = createLink(
+        creatorId,
+        searchUrl,
+        "Click to copy · Shift-click to copy as \"KOMCA ID: …\" · Ctrl/⌘-click to search MusicBrainz",
       );
-      creditCell.querySelector("a")?.classList.add("komca-mb-creator-id");
+      idLink.classList.add("komca-mb-creator-id");
+      idLink.addEventListener("click", (event) => {
+        if (event.button !== 0 || event.ctrlKey || event.metaKey || event.altKey) return;
+        event.preventDefault();
+        const text = event.shiftKey ? `KOMCA ID: ${creatorId}` : creatorId;
+        void copyText(text).then((copied) => flashCopyResult(idLink, copied));
+      });
+      const komcaLink = createLink("↗KOMCA", komcaCreatorPopupUrl(creatorId), `Open KOMCA creator ${creatorId}`);
+      const mbLink = createLink("↗MB", searchUrl, `Search MusicBrainz annotations for KOMCA ID: ${creatorId}`);
+      komcaLink.classList.add("komca-mb-lookup");
+      mbLink.classList.add("komca-mb-lookup");
+      const lookup = document.createElement("span");
+      lookup.className = "komca-mb-injected";
+      lookup.append(komcaLink, mbLink);
+      // Keep "ID) ↗MB" on one line; only the writer name may wrap.
+      const idGroup = document.createElement("span");
+      idGroup.className = "komca-mb-id-group";
+      idGroup.append(idLink, document.createTextNode(")"), lookup);
+      creditCell.replaceChildren(document.createTextNode(`${name}(`), idGroup);
     }
   }
 
@@ -634,8 +699,18 @@
     .komca-mb-import { margin-left:10px; padding:4px 9px; border:1px solid #175cd3; border-radius:4px;
       background:#175cd3; color:#fff; cursor:pointer; font:13px system-ui,sans-serif; }
     .komca-mb-import:disabled { opacity:.7; cursor:default; }
-    .komca-mb-creator-id { color:#175cd3; font-weight:600; text-decoration:underline; text-underline-offset:2px; }
-    .komca-mb-creator-id:hover { color:#0f3f9e; }
+    .komca-mb-creator-id { color:#175cd3; font-weight:600; text-decoration:underline dotted; text-underline-offset:2px;
+      cursor:copy; border-radius:3px; transition:background-color .2s; }
+    .komca-mb-creator-id:hover { color:#0f3f9e; background:#eaf1fd; }
+    .komca-mb-creator-id.komca-mb-copied { color:#05603a; background:#d1fadf; }
+    .komca-mb-creator-id.komca-mb-copied::after { content:" ✓ copied"; font-weight:400; font-size:.85em; }
+    .komca-mb-creator-id.komca-mb-copy-failed { color:#b42318; background:#fee4e2; }
+    .komca-mb-creator-id.komca-mb-copy-failed::after { content:" ✗ copy failed"; font-weight:400; font-size:.85em; }
+    .komca-mb-id-group, .komca-mb-injected { display:inline !important; white-space:nowrap; }
+    .komca-mb-injected { margin-left:4px; }
+    .komca-mb-lookup + .komca-mb-lookup { margin-left:5px; }
+    .komca-mb-lookup { display:inline !important; color:#667085; font-size:.85em; text-decoration:none; white-space:nowrap; }
+    .komca-mb-lookup:hover { color:#175cd3; text-decoration:underline; }
   `;
   document.head.appendChild(style);
 

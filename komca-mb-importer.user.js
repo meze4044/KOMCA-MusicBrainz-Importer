@@ -2,7 +2,7 @@
 // @name         KOMCA work importer/editor into MusicBrainz
 // @namespace    https://github.com/meze4044/KOMCA-MusicBrainz-Importer
 // @downloadURL  https://github.com/meze4044/KOMCA-MusicBrainz-Importer/raw/main/komca-mb-importer.user.js
-// @version      2026.12.06
+// @version      2026.12.07
 // @description  One click imports KOMCA works into MusicBrainz (name, iswc, type, KOMCA id, credits, edit note), and allows searching MB by KOMCA ids
 // @author       meze
 // @license      GPL-3.0-or-later; http://www.gnu.org/licenses/gpl-3.0.txt
@@ -32,7 +32,7 @@
   const MB_ORIGIN = "https://musicbrainz.org";
   const IMPORTER_VERSION = typeof GM_info !== "undefined" && GM_info.script?.version ? GM_info.script.version : "dev";
   const NO_KOMCA_CREATOR_ID = "Z9999900";
-  const ROLES = { A: { name: "lyricist", type: "165" }, C: { name: "composer", type: "168" } };
+  const ROLES = { A: { name: "lyricist", type: "165" }, C: { name: "composer", type: "168" }, W: { name: "writer", type: "167" } };
   const WORK_TYPE_SONG = "17";
   const LANGUAGE_NO_LYRICS = "486";
   const WORK_ATTRIBUTE_KOMCA_ID = "11";
@@ -90,9 +90,23 @@
       }
       credits.push({ role, relationship: ROLES[role].name, name: creator[1].trim(), creatorId: creator[2] });
     }
-    if (invalid.length) throw new Error(`Could not parse ${invalid.length} A/C credit row(s). No relationships were prepared.`);
-    if (!credits.length) throw new Error("No A/C songwriting credits found in this result.");
+    if (invalid.length) throw new Error(`Could not parse ${invalid.length} A/C/W credit row(s). No relationships were prepared.`);
+    if (!credits.length) throw new Error("No A/C/W songwriting credits found in this result.");
     return credits;
+  }
+
+  // KOMCA lists songwriters as lyricist and composer. Returns one writer credit per person when both lists hold exactly the same people, null otherwise.
+  function mergeWriterCredits(credits) {
+    const lyricists = credits.filter((credit) => credit.role === "A");
+    const composers = credits.filter((credit) => credit.role === "C");
+    if (!lyricists.length || lyricists.length !== composers.length) return null;
+    const identity = (credit) => JSON.stringify([credit.name, credit.creatorId]);
+    const lyricistKeys = lyricists.map(identity).sort();
+    const composerKeys = composers.map(identity).sort();
+    if (lyricistKeys.some((key, index) => key !== composerKeys[index])) return null;
+    const writers = [...new Map(lyricists.map((credit) => [identity(credit), credit])).values()]
+      .map((credit) => ({ ...credit, role: "W", relationship: ROLES.W.name }));
+    return [...credits.filter((credit) => credit.role !== "A" && credit.role !== "C"), ...writers];
   }
 
   function canonicalSourceUrl(workId, sourceUrl = "") {
@@ -167,7 +181,8 @@
   }
 
   function workHasLyrics(work) {
-    return work.credits.some((credit) => credit.role === "A");
+    // A writer credit only arises from matching lyricist and composer lists, so the work has lyrics.
+    return work.credits.some((credit) => credit.role === "A" || credit.role === "W");
   }
 
   function buildEditNote(work) {
@@ -210,7 +225,7 @@
   }
 
   if (typeof document === "undefined" && typeof module === "object" && module.exports) {
-    module.exports = { parseHeading, parseRightsRows, canonicalSourceUrl,
+    module.exports = { parseHeading, parseRightsRows, mergeWriterCredits, canonicalSourceUrl,
       parseIswc,
       titleSearchUrl, musicBrainzAnnotationSearchUrl, komcaCreatorPopupUrl, workHasLyrics, buildEditNote, buildMusicBrainzUrl };
     return;
@@ -721,11 +736,19 @@
     linkKomcaCreatorIds(article);
     const heading = findWorkHeading(article);
     if (!heading) return;
-    const openImport = async (button) => {
+    let canSeedWriters = false;
+    try {
+      canSeedWriters = mergeWriterCredits(readResult(article, location.href).credits) !== null;
+    } catch {
+      // Clicking an import button surfaces the parsing error.
+    }
+    const openImport = async (button, asWriter) => {
       try {
         button.disabled = true;
         button.textContent = "Opening MB...";
         const work = readResult(article, location.href);
+        const writers = asWriter ? mergeWriterCredits(work.credits) : null;
+        if (writers) work.credits = writers;
         const seed = buildMusicBrainzUrl(work);
         window.open(seed.url, "_blank", "noopener");
         button.disabled = false;
@@ -736,13 +759,17 @@
         alert(error.message);
       }
     };
-    const button = document.createElement("button");
-    button.className = "komca-mb-import";
-    button.type = "button";
-    button.textContent = "Import into MB";
-    button.dataset.label = button.textContent;
-    heading.appendChild(button);
-    button.addEventListener("click", () => { void openImport(button); });
+    const addImportButton = (text, asWriter) => {
+      const button = document.createElement("button");
+      button.className = "komca-mb-import";
+      button.type = "button";
+      button.textContent = text;
+      button.dataset.label = text;
+      heading.appendChild(button);
+      button.addEventListener("click", () => { void openImport(button, asWriter); });
+    };
+    addImportButton("Import into MB", false);
+    if (canSeedWriters) addImportButton("Import as writer", true);
 
   });
 })();

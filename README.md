@@ -4,7 +4,7 @@ Open KOMCA's [Korean](https://www.komca.or.kr/srch2/srch_01.jsp), [English](http
 Each recognized entry gets an **Import into MB** button.
 
 Review the lyricist/composer list, then click the button to open a MB work draft.
-KOMCA annotates writers as both lyricist and composer; but this script does not seed writer relationships.
+When the lyricist and composer lists hold exactly the same people, an extra **Import as writer** button offers writer relationships; nothing is consolidated unless you click it.
 Arrangers and publishers are also not seeded.
 
 Click a writer's KOMCA ID to copy it (Shift-click copies it as `KOMCA ID: …`, ready for an MB annotation).

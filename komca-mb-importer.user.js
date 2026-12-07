@@ -2,7 +2,7 @@
 // @name         KOMCA work importer/editor into MusicBrainz
 // @namespace    https://github.com/meze4044/KOMCA-MusicBrainz-Importer
 // @downloadURL  https://github.com/meze4044/KOMCA-MusicBrainz-Importer/raw/main/komca-mb-importer.user.js
-// @version      2026.12.07
+// @version      2026.12.07.1
 // @description  One click imports KOMCA works into MusicBrainz (name, iswc, type, KOMCA id, credits, edit note), and allows searching MB by KOMCA ids
 // @author       meze
 // @license      GPL-3.0-or-later; http://www.gnu.org/licenses/gpl-3.0.txt
@@ -312,11 +312,12 @@
       const lookup = document.createElement("span");
       lookup.className = "komca-mb-injected";
       lookup.append(komcaLink, mbLink);
-      // Keep "ID) ↗MB" on one line; only the writer name may wrap.
+      // "(ID)" never breaks. The lookup links follow on the same line when the column has room,
+      // and otherwise wrap below as one unit instead of spilling into the next column.
       const idGroup = document.createElement("span");
       idGroup.className = "komca-mb-id-group";
-      idGroup.append(idLink, document.createTextNode(")"), lookup);
-      creditCell.replaceChildren(document.createTextNode(`${name}(`), idGroup);
+      idGroup.append(document.createTextNode("("), idLink, document.createTextNode(")"));
+      creditCell.replaceChildren(document.createTextNode(name), idGroup, document.createTextNode(" "), lookup);
     }
   }
 
@@ -721,8 +722,8 @@
     .komca-mb-creator-id.komca-mb-copied::after { content:" ✓ copied"; font-weight:400; font-size:.85em; }
     .komca-mb-creator-id.komca-mb-copy-failed { color:#b42318; background:#fee4e2; }
     .komca-mb-creator-id.komca-mb-copy-failed::after { content:" ✗ copy failed"; font-weight:400; font-size:.85em; }
-    .komca-mb-id-group, .komca-mb-injected { display:inline !important; white-space:nowrap; }
-    .komca-mb-injected { margin-left:4px; }
+    .komca-mb-id-group { display:inline !important; white-space:nowrap; }
+    .komca-mb-injected { display:inline-block !important; white-space:nowrap; }
     .komca-mb-lookup + .komca-mb-lookup { margin-left:5px; }
     .komca-mb-lookup { display:inline !important; color:#667085; font-size:.85em; text-decoration:none; white-space:nowrap; }
     .komca-mb-lookup:hover { color:#175cd3; text-decoration:underline; }
